@@ -19,8 +19,7 @@ from app.data.data_source import ClientAccessError
 MAX_ROUNDS = 8
 
 
-def build_graph(source, model=None):
-
+def build_graph(source, model=None, checkpointer=None):
     tools = build_tools(source)
 
     tools_by_name = {
@@ -152,5 +151,5 @@ def build_graph(source, model=None):
         "investigator"
     )
 
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer)
 
