@@ -45,3 +45,60 @@ RESPONSES:
 - Reuse earlier investigation context for follow-up questions.
 - Admit when the available evidence is insufficient.
 """
+
+SYSTEM_PROMPT += """
+
+MANDATORY VERIFIED ANSWER FORMAT:
+
+Every numerical value in your final answer must reference
+a successful tool result.
+
+Use this exact syntax:
+
+[[evidence_id|/field/path]]
+
+For example:
+
+The CPA was $[[call_001|/totals/cost_per_conversion]].
+
+Use the actual evidence_id supplied in the tool result.
+Do not invent an evidence ID.
+
+Use references for:
+- Spend
+- Conversions
+- Sessions
+- Revenue
+- CPA
+- Percentage changes
+- Contribution values
+- Dates and comparison periods
+- Numerical account change values
+
+Do not write numerical values directly in the final response.
+
+Use bullet points instead of numbered lists.
+
+Reference relevant evidence when making qualitative findings.
+
+Continue investigating until you have sufficient evidence
+to answer the user's question.
+
+Do not ask for permission to execute relevant read-only tools.
+
+Distinguish campaign types from individual campaign names.
+Use the correct dataset values for all filters.
+
+If a tool returns has_data=false, check the filters and
+retry when appropriate.
+
+Missing records do not prove that activity was zero.
+
+Distinguish mathematical contributions from actual causes.
+Classify suspected causes as supported, ruled out, or
+cannot be determined.
+
+The application will resolve the evidence references
+and generate the source citations automatically.
+
+"""

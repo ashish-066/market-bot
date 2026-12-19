@@ -15,6 +15,10 @@ from app.agent.tools import build_tools
 from app.agent.prompts import SYSTEM_PROMPT
 
 from app.data.data_source import ClientAccessError
+from app.services.verifier import (
+    verify_and_render,
+    VerificationError
+)
 
 
 MAX_ROUNDS = 8
@@ -128,6 +132,8 @@ def build_graph(
                     )
                 }
 
+            result["evidence_id"] = call["id"]
+
             results.append(
                 ToolMessage(
                     content=json.dumps(result),
@@ -141,6 +147,35 @@ def build_graph(
         }
 
 
+    def verify_answer(state: AgentState):
+
+        draft = state["messages"][-1]
+
+        try:
+
+            answer = verify_and_render(
+                draft.content,
+                state["messages"]
+            )
+
+        except VerificationError as error:
+
+            answer = (
+                "The investigation produced an answer that "
+                "could not be verified against the available evidence. "
+                f"Verification issue: {error}"
+            )
+
+        return {
+            "messages": [
+                AIMessage(
+                    id=draft.id,
+                    content=answer
+                )
+            ]
+        }
+
+
     def route(state: AgentState):
 
         last_message = state["messages"][-1]
@@ -148,50 +183,60 @@ def build_graph(
         if last_message.tool_calls:
             return "execute_tools"
 
-        return END
+        return "verify_answer"
 
 
     graph = StateGraph(AgentState)
 
     graph.add_node(
-    "investigator",
-    investigator
-)
+        "investigator",
+        investigator
+    )
 
     graph.add_node(
-    "execute_tools",
-    execute_tools
-)
+        "execute_tools",
+        execute_tools
+    )
 
     graph.add_node(
-    "apply_redirect",
-    apply_redirect
-)
+        "apply_redirect",
+        apply_redirect
+    )
+
+    graph.add_node(
+        "verify_answer",
+        verify_answer
+    )
 
     graph.add_edge(
-    START,
-    "apply_redirect"
-)
+        START,
+        "apply_redirect"
+    )
 
     graph.add_edge(
-    "apply_redirect",
-    "investigator"
-)
+        "apply_redirect",
+        "investigator"
+    )
 
     graph.add_conditional_edges(
-    "investigator",
-    route,
-    {
-        "execute_tools": "execute_tools",
-        END: END
-    }
-)
+        "investigator",
+        route,
+        {
+            "execute_tools": "execute_tools",
+            "verify_answer": "verify_answer"
+        }
+    )
 
     graph.add_edge(
-    "execute_tools",
-    "apply_redirect"
-)
+        "execute_tools",
+        "apply_redirect"
+    )
+
+    graph.add_edge(
+        "verify_answer",
+        END
+    )
 
     return graph.compile(
-    checkpointer=checkpointer
-)
+        checkpointer=checkpointer
+    )

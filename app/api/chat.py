@@ -224,10 +224,6 @@ def chat(body: ChatRequest, request: Request):
                                             ]
                                         })
 
-                                    else:
-
-                                        final_answer = message.content
-
                             elif node == "execute_tools":
 
                                 yield sse("progress", {
@@ -235,6 +231,12 @@ def chat(body: ChatRequest, request: Request):
                                         "Tool execution completed."
                                     )
                                 })
+
+                            elif node == "verify_answer":
+
+                                for message in output.get("messages", []):
+
+                                    final_answer = message.content
 
                     # Check whether a redirect arrived
                     # during the final model call.
