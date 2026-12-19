@@ -3,25 +3,93 @@ from datetime import date
 from math import fsum
 
 from app.data.data_source import DataSource
+from app.tools.data_quality import check_date_coverage
+
+
+def calculate_impression_share(rows):
+
+    fields = [
+        "search_impression_share",
+        "search_budget_lost_impression_share",
+        "search_rank_lost_impression_share"
+    ]
+
+    result = {}
+
+    for field in fields:
+
+        observations = [
+            row for row in rows
+            if type(row.get(field)) in (int, float)
+            and 0 <= row[field] <= 1
+        ]
+
+        if not observations:
+            continue
+
+        average = fsum(
+            row[field] for row in observations
+        ) / len(observations)
+
+        result[field] = {
+            "mean_observed_share_pct": round(
+                average * 100, 2
+            ),
+            "observation_count": len(observations),
+            "row_ids": [
+                row["row_id"]
+                for row in observations
+            ]
+        }
+
+    return result
 
 
 def calculate_metrics(rows):
 
     spend = fsum(row["cost"] for row in rows)
-    conversions = fsum(row["conversions"] for row in rows)
 
-    return {
+    conversions = fsum(
+        row["conversions"] for row in rows
+    )
+
+    result = {
         "spend": round(spend, 2),
-        "impressions": sum(row["impressions"] for row in rows),
-        "clicks": sum(row["clicks"] for row in rows),
+
+        "impressions": sum(
+            row["impressions"] for row in rows
+        ),
+
+        "clicks": sum(
+            row["clicks"] for row in rows
+        ),
+
         "conversions": round(conversions, 2),
+
         "cost_per_conversion": (
             round(spend / conversions, 2)
             if conversions > 0 else None
         ),
+
         "row_count": len(rows),
-        "row_ids": [row["row_id"] for row in rows]
+
+        "row_ids": [
+            row["row_id"] for row in rows
+        ]
     }
+
+    impression_share = calculate_impression_share(rows)
+
+    if impression_share:
+
+        result["impression_share"] = impression_share
+
+        result["impression_share_note"] = (
+            "Unweighted mean of observed row-level shares. "
+            "Not an account-level weighted impression share."
+        )
+
+    return result
 
 
 def get_campaign_metrics(
@@ -58,13 +126,21 @@ def get_campaign_metrics(
         if not start_date <= row["date"] <= end_date:
             continue
 
-        if campaign_type and row["campaign_type"] != campaign_type:
+        if (
+            campaign_type
+            and row["campaign_type"].casefold()
+            != campaign_type.strip().casefold()
+        ):
             continue
 
         if campaign_name and row["campaign_name"] != campaign_name:
             continue
 
-        if device and row["device"] != device:
+        if (
+            device
+            and row["device"].casefold()
+            != device.strip().casefold()
+        ):
             continue
 
         filtered_rows.append(row)
@@ -93,6 +169,11 @@ def get_campaign_metrics(
         },
 
         "has_data": bool(filtered_rows),
+        "date_coverage": check_date_coverage(
+            filtered_rows,
+            start_date,
+            end_date
+        ),
         "totals": calculate_metrics(filtered_rows)
     }
 
@@ -159,10 +240,18 @@ def get_keyword_metrics(
         if keyword and row[keyword_field] != keyword:
             continue
 
-        if match_type and row["match_type"] != match_type:
+        if (
+            match_type
+            and row["match_type"].casefold()
+            != match_type.strip().casefold()
+        ):
             continue
 
-        if device and row["device"] != device:
+        if (
+            device
+            and row["device"].casefold()
+            != device.strip().casefold()
+        ):
             continue
 
         filtered_rows.append(row)
@@ -192,6 +281,11 @@ def get_keyword_metrics(
         },
 
         "has_data": bool(filtered_rows),
+        "date_coverage": check_date_coverage(
+            filtered_rows,
+            start_date,
+            end_date
+        ),
         "totals": calculate_metrics(filtered_rows)
     }
 

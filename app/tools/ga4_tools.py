@@ -3,6 +3,7 @@ from datetime import date
 from math import fsum
 
 from app.data.data_source import DataSource
+from app.tools.data_quality import check_date_coverage
 
 
 def calculate_ga4_metrics(rows):
@@ -165,6 +166,11 @@ def get_ga4_metrics(
         },
 
         "has_data": bool(filtered_rows),
+        "date_coverage": check_date_coverage(
+            filtered_rows,
+            start_date,
+            end_date
+        ),
 
         "totals": calculate_ga4_metrics(filtered_rows)
     }

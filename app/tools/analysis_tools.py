@@ -5,6 +5,7 @@ from math import fsum
 from app.data.data_source import DataSource
 from app.tools.ads_tools import get_campaign_metrics
 from app.tools.ga4_tools import get_ga4_metrics
+from app.tools.data_quality import check_date_coverage
 
 
 def aggregate(rows):
@@ -87,7 +88,11 @@ def compare_campaign_performance(
 
     for row in rows:
 
-        if campaign_type and row["campaign_type"] != campaign_type:
+        if (
+            campaign_type
+            and row["campaign_type"].casefold()
+            != campaign_type.strip().casefold()
+        ):
             continue
 
         if campaign_name and row["campaign_name"] != campaign_name:
@@ -121,7 +126,17 @@ def compare_campaign_performance(
         },
 
         "previous": previous,
-        "current": current
+        "current": current,
+        "previous_date_coverage": check_date_coverage(
+            previous_rows,
+            previous_start,
+            previous_end
+        ),
+        "current_date_coverage": check_date_coverage(
+            current_rows,
+            current_start,
+            current_end
+        )
     }
 
     if (

@@ -102,3 +102,21 @@ The application will resolve the evidence references
 and generate the source citations automatically.
 
 """
+
+SYSTEM_PROMPT += """
+
+DATA QUALITY AND DIAGNOSTICS:
+
+- Inspect date coverage before interpreting comparisons.
+- Flag dates with missing records.
+- Do not interpret absent data as zero performance.
+- Use impression-share diagnostics when investigating
+  possible budget or ranking issues.
+- Row-level mean impression shares must not be described
+  as exact account-wide impression shares.
+- High CPA in one period does not establish a contribution
+  to a CPA increase. Compare both periods.
+- Do not claim that a budget or bidding change caused
+  a metric change without supporting evidence.
+
+"""
