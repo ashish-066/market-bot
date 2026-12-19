@@ -69,23 +69,70 @@ def chat(body: ChatRequest, request: Request):
         "configurable": {
             "thread_id": thread_id
         },
-        "recursion_limit": 25
+        "recursion_limit": 50
     }
 
-    def generate():
+
+    def get_redirects():
 
         with app_state.session_lock:
 
-            is_active = thread_id in app_state.active_sessions
+            return app_state.pending_redirects.pop(
+                thread_id,
+                []
+            )
 
-            if not is_active:
+
+    def generate():
+
+        owns_session = False
+
+        with app_state.session_lock:
+
+            is_active = (
+                thread_id in app_state.active_sessions
+            )
+
+            if is_active:
+
+                if body.message.lower() == "resume":
+
+                    accepted = False
+
+                else:
+
+                    queue = app_state.pending_redirects.setdefault(
+                        thread_id,
+                        []
+                    )
+
+                    accepted = len(queue) < 10
+
+                    if accepted:
+                        queue.append(body.message)
+
+            else:
+
                 app_state.active_sessions.add(thread_id)
+                owns_session = True
 
         if is_active:
 
-            yield sse("error", {
-                "message": "An investigation is already running."
-            })
+            if accepted:
+
+                yield sse("redirect_accepted", {
+                    "message": (
+                        "Your instruction has been added "
+                        "to the ongoing investigation."
+                    ),
+                    "session_id": body.session_id
+                })
+
+            else:
+
+                yield sse("error", {
+                    "message": "Cannot accept additional instructions."
+                })
 
             return
 
@@ -108,7 +155,8 @@ def chat(body: ChatRequest, request: Request):
                 graph = build_graph(
                     source,
                     model=app_state.model,
-                    checkpointer=checkpointer
+                    checkpointer=checkpointer,
+                    get_redirects=get_redirects
                 )
 
                 pending = graph.get_state(config).next
@@ -137,42 +185,94 @@ def chat(body: ChatRequest, request: Request):
                         "rounds": 0
                     }
 
-                final_answer = None
+                while True:
 
-                for update in graph.stream(
-                    graph_input,
-                    config=config,
-                    stream_mode="updates"
-                ):
+                    final_answer = None
 
-                    for node, output in update.items():
+                    for update in graph.stream(
+                        graph_input,
+                        config=config,
+                        stream_mode="updates"
+                    ):
 
-                        if not isinstance(output, dict):
-                            continue
+                        for node, output in update.items():
 
-                        if node == "investigator":
+                            if not isinstance(output, dict):
+                                continue
 
-                            for message in output.get("messages", []):
+                            if node == "apply_redirect":
 
-                                if message.tool_calls:
+                                if output.get("messages"):
 
-                                    yield sse("progress", {
-                                        "message": "Investigating data.",
-                                        "tools": [
-                                            call["name"]
-                                            for call in message.tool_calls
-                                        ]
+                                    yield sse("redirected", {
+                                        "message": (
+                                            "New user instructions applied."
+                                        )
                                     })
 
-                                else:
+                            elif node == "investigator":
 
-                                    final_answer = message.content
+                                for message in output.get("messages", []):
 
-                        elif node == "execute_tools":
+                                    if message.tool_calls:
 
-                            yield sse("progress", {
-                                "message": "Tool execution completed."
-                            })
+                                        yield sse("progress", {
+                                            "message": "Investigating data.",
+                                            "tools": [
+                                                call["name"]
+                                                for call in message.tool_calls
+                                            ]
+                                        })
+
+                                    else:
+
+                                        final_answer = message.content
+
+                            elif node == "execute_tools":
+
+                                yield sse("progress", {
+                                    "message": (
+                                        "Tool execution completed."
+                                    )
+                                })
+
+                    # Check whether a redirect arrived
+                    # during the final model call.
+
+                    with app_state.session_lock:
+
+                        redirects = app_state.pending_redirects.pop(
+                            thread_id,
+                            []
+                        )
+
+                        if not redirects:
+
+                            app_state.active_sessions.discard(
+                                thread_id
+                            )
+
+                            owns_session = False
+
+                    if redirects:
+
+                        yield sse("redirected", {
+                            "message": (
+                                "Continuing with new instructions."
+                            )
+                        })
+
+                        graph_input = {
+                            "messages": [
+                                HumanMessage(content=message)
+                                for message in redirects
+                            ],
+                            "rounds": 0
+                        }
+
+                        continue
+
+                    break
 
                 if final_answer is None:
 
@@ -193,16 +293,26 @@ def chat(body: ChatRequest, request: Request):
         except Exception:
 
             yield sse("error", {
-                "message": "Investigation failed."
+                "message": (
+                    "Investigation failed. "
+                    "Resend any pending instructions if necessary."
+                )
             })
 
         finally:
 
-            with app_state.session_lock:
+            if owns_session:
 
-                app_state.active_sessions.discard(
-                    thread_id
-                )
+                with app_state.session_lock:
+
+                    app_state.active_sessions.discard(
+                        thread_id
+                    )
+
+                    app_state.pending_redirects.pop(
+                        thread_id,
+                        None
+                    )
 
     return StreamingResponse(
         generate(),

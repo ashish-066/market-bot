@@ -3,7 +3,8 @@ import json
 from langchain_core.messages import (
     SystemMessage,
     ToolMessage,
-    AIMessage
+    AIMessage,
+    HumanMessage
 )
 
 from langgraph.graph import StateGraph, START, END
@@ -19,7 +20,12 @@ from app.data.data_source import ClientAccessError
 MAX_ROUNDS = 8
 
 
-def build_graph(source, model=None, checkpointer=None):
+def build_graph(
+    source,
+    model=None,
+    checkpointer=None,
+    get_redirects=None
+): 
     tools = build_tools(source)
 
     tools_by_name = {
@@ -31,7 +37,23 @@ def build_graph(source, model=None, checkpointer=None):
 
     model_with_tools = model.bind_tools(tools)
 
+    def apply_redirect(state: AgentState):
 
+        if get_redirects is None:
+            return {}
+
+        redirects = get_redirects()
+
+        if not redirects:
+            return {}
+
+        return {
+        "messages": [
+            HumanMessage(content=message)
+            for message in redirects
+        ],
+        "rounds": 0
+    }
     def investigator(state: AgentState):
 
         rounds = state.get("rounds", 0)                                     
@@ -131,25 +153,45 @@ def build_graph(source, model=None, checkpointer=None):
 
     graph = StateGraph(AgentState)
 
-    graph.add_node("investigator", investigator)
+    graph.add_node(
+    "investigator",
+    investigator
+)
 
-    graph.add_node("execute_tools", execute_tools)
+    graph.add_node(
+    "execute_tools",
+    execute_tools
+)
 
-    graph.add_edge(START, "investigator")
-
-    graph.add_conditional_edges(
-        "investigator",
-        route,
-        {
-            "execute_tools": "execute_tools",
-            END: END
-        }
-    )
+    graph.add_node(
+    "apply_redirect",
+    apply_redirect
+)
 
     graph.add_edge(
-        "execute_tools",
-        "investigator"
-    )
+    START,
+    "apply_redirect"
+)
 
-    return graph.compile(checkpointer=checkpointer)
+    graph.add_edge(
+    "apply_redirect",
+    "investigator"
+)
 
+    graph.add_conditional_edges(
+    "investigator",
+    route,
+    {
+        "execute_tools": "execute_tools",
+        END: END
+    }
+)
+
+    graph.add_edge(
+    "execute_tools",
+    "apply_redirect"
+)
+
+    return graph.compile(
+    checkpointer=checkpointer
+)

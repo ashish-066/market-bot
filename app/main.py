@@ -29,7 +29,7 @@ def create_app(
     app.state.checkpoints_db = Path(checkpoints_db)
 
     app.state.model = model
-
+    app.state.pending_redirects = {}
     app.state.active_sessions = set()
     app.state.session_lock = Lock()
 
