@@ -126,16 +126,42 @@ def verify_and_render(draft, messages):
         flags=re.IGNORECASE
     )
 
-    if re.search(r"\d", remaining):
-
-        raise VerificationError(
-            "Answer contains an unreferenced numerical value."
-        )
-
     if "[[" in remaining or "]]" in remaining:
 
         raise VerificationError(
             "Malformed evidence reference."
+        )
+
+    unsupported_numbers = list(
+        re.finditer(
+            r"\d+(?:[.,:/-]\d+)*",
+            remaining
+        )
+    )
+
+    if unsupported_numbers:
+
+        violations = []
+
+        for match in unsupported_numbers[:5]:
+
+            start = max(0, match.start() - 40)
+
+            end = min(
+                len(remaining),
+                match.end() + 40
+            )
+
+            context = remaining[start:end]
+
+            violations.append(
+                f"Value '{match.group()}' "
+                f"found in: {context!r}"
+            )
+
+        raise VerificationError(
+            "Answer contains unreferenced numerical values:\n"
+            + "\n".join(violations)
         )
 
     used_evidence = {}

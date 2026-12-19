@@ -8,7 +8,9 @@ from langchain_core.messages import (
 )
 
 from langgraph.graph import StateGraph, START, END
+from langchain_core.messages import HumanMessage
 
+from app.agent.prompts import CORRECTION_PROMPT
 from app.agent.state import AgentState
 from app.agent.llm import create_model
 from app.agent.tools import build_tools
@@ -17,7 +19,12 @@ from app.agent.prompts import SYSTEM_PROMPT
 from app.data.data_source import ClientAccessError
 from app.services.verifier import (
     verify_and_render,
-    VerificationError
+    VerificationError,
+    REFERENCE_PATTERN
+)
+from app.services.reports import (
+    report_requested,
+    save_report
 )
 
 
@@ -150,21 +157,125 @@ def build_graph(
     def verify_answer(state: AgentState):
 
         draft = state["messages"][-1]
+        draft_content = draft.content
 
+        verification_error = None
+        answer = None
+
+        # First verification attempt
         try:
 
             answer = verify_and_render(
-                draft.content,
+                draft_content,
                 state["messages"]
             )
 
         except VerificationError as error:
 
-            answer = (
-                "The investigation produced an answer that "
-                "could not be verified against the available evidence. "
-                f"Verification issue: {error}"
+            verification_error = str(error)
+
+        # Allow one correction attempt
+        if verification_error is not None:
+
+            print(
+                "Initial verification failed:",
+                verification_error
             )
+
+            print("Attempting answer correction...")
+
+            correction_messages = [
+                SystemMessage(content=SYSTEM_PROMPT),
+
+                *state["messages"],
+
+                HumanMessage(
+                    content=(
+                        CORRECTION_PROMPT
+                        + "\nVerification error: "
+                        + verification_error
+                    )
+                )
+            ]
+
+            try:
+
+                corrected = model.invoke(
+                    correction_messages
+                )
+
+                draft_content = corrected.content
+
+                answer = verify_and_render(
+                    draft_content,
+                    state["messages"]
+                )
+
+                verification_error = None
+
+                print("Corrected answer passed verification.")
+
+            except VerificationError as error:
+
+                verification_error = str(error)
+
+            except Exception:
+
+                verification_error = (
+                    "The answer correction could not be completed."
+                )
+
+        # Reject the answer if both attempts fail
+        if verification_error is not None:
+
+            return {
+                "messages": [
+                    AIMessage(
+                        id=draft.id,
+                        content=(
+                            "The investigation produced an answer "
+                            "that could not be verified against "
+                            "the available evidence. "
+                            f"Verification issue: {verification_error}"
+                        )
+                    )
+                ]
+            }
+
+        # Save a report only after successful verification
+        if report_requested(state["messages"]):
+
+            if not REFERENCE_PATTERN.search(draft_content):
+
+                answer += (
+                    "\n\nReport not saved because "
+                    "verified evidence references are missing."
+                )
+
+            else:
+
+                try:
+
+                    path = save_report(
+                        client_id=source.client_id,
+                        answer=answer
+                    )
+
+                    answer += (
+                        "\n\n**Report saved:** "
+                        f"`storage/reports/{path.name}`"
+                    )
+
+                    answer += (
+                        "\nStatus: Draft — human review required."
+                    )
+
+                except (OSError, ValueError):
+
+                    answer += (
+                        "\n\nThe investigation was verified, "
+                        "but the report could not be saved."
+                    )
 
         return {
             "messages": [
@@ -174,7 +285,6 @@ def build_graph(
                 )
             ]
         }
-
 
     def route(state: AgentState):
 

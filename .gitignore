@@ -1,0 +1,11 @@
+.venv/
+.venv-backup-*/
+__pycache__/
+*.pyc
+.DS_Store
+.pytest_cache/
+.env
+.env.*
+!.env.example
+fixtures/
+storage/
