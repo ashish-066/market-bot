@@ -7,6 +7,7 @@ from app.tools import ads_tools
 from app.tools import ga4_tools
 from app.tools import change_history_tools
 from app.tools import analysis_tools
+from app.security.sandbox import run_dynamic_analysis
 
 
 def build_tools(source: DataSource):
@@ -198,6 +199,51 @@ def build_tools(source: DataSource):
         )
 
 
+    @tool
+    def dynamic_analysis(
+        dataset: str,
+        start_date: str,
+        end_date: str,
+        sql: str,
+        traffic_scope: str = "all",
+        client_id: str | None = None
+    ) -> dict:
+        """
+        Execute read-only SQL against authorized marketing data.
+
+        Use this tool for analytical questions that cannot be answered
+        using existing predefined tools.
+
+        Available datasets:
+        campaigns, keywords, ga4_source_medium, ga4_landing_pages.
+
+        The SQL table is always named records.
+
+        Campaign and keyword fields include date, campaign_name,
+        impressions, clicks, cost, conversions and device.
+        Campaign fields also include campaign_type.
+        Search campaign_type is SEARCH.
+
+        GA4 fields include date, session_source, session_medium,
+        sessions, key_event_conversions and purchase_revenue.
+
+        GA4 traffic scopes: all, google_ads, organic.
+
+        Only read-only SQL queries are permitted.
+        Use unique aliases for calculated columns.
+        """
+
+        return run_dynamic_analysis(
+            source=source,
+            dataset=dataset,
+            start_date=start_date,
+            end_date=end_date,
+            sql=sql,
+            traffic_scope=traffic_scope,
+            client_id=client_id
+        )
+
+
     return [
         client_metadata,
         campaign_metrics,
@@ -205,5 +251,6 @@ def build_tools(source: DataSource):
         account_change_history,
         ga4_metrics,
         compare_performance,
-        ads_ga4_comparison
+        ads_ga4_comparison,
+        dynamic_analysis
     ]

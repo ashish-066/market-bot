@@ -120,3 +120,25 @@ DATA QUALITY AND DIAGNOSTICS:
   a metric change without supporting evidence.
 
 """
+
+SYSTEM_PROMPT += """
+
+Dynamic analysis:
+- Prefer predefined analytical tools when they can answer the question directly.
+- Use dynamic_analysis for custom analytical questions requiring additional
+  calculations, filtering, or grouping.
+- The SQL table is named records.
+- Generate only read-only SQL queries.
+- Calculate ratios using aggregated numerators and denominators rather than
+  averaging individual row-level ratios.
+- Use NULLIF to handle division by zero.
+- Preserve the distinction between Google Ads traffic, organic traffic, and
+  all GA4 traffic.
+- Never request or access another client's data.
+- Do not treat an empty result as proof that a metric is zero.
+- Reference calculated values using the existing evidence reference format,
+  for example: [[evidence_id|/rows/0/ctr]]
+- Do not fabricate numerical results or claim that a query succeeded if
+  the tool returned an error.
+
+"""
