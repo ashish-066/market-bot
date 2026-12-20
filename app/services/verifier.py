@@ -8,6 +8,10 @@ REFERENCE_PATTERN = re.compile(
     r"\[\[([^\[\]|]+)\|(/[^\]]+)\]\]"
 )
 
+ALL_REFERENCE_PATTERN = re.compile(
+    r"\[\[([^\[\]|\s]+)(?:\|(/[^\[\]\r\n]+))?\]\]"
+)
+
 
 class VerificationError(ValueError):
     pass
@@ -116,7 +120,7 @@ def verify_and_render(draft, messages):
     # Remove references temporarily to check whether
     # the model wrote unsupported numerical values.
 
-    remaining = REFERENCE_PATTERN.sub("", draft)
+    remaining = ALL_REFERENCE_PATTERN.sub("", draft)
 
     # GA4 is an analytical platform name, not a metric.
     remaining = re.sub(
@@ -179,6 +183,23 @@ def verify_and_render(draft, messages):
 
         result = evidence[evidence_id]
 
+        if evidence_id not in used_evidence:
+
+            used_evidence[evidence_id] = {
+                "number": len(used_evidence) + 1,
+                "paths": []
+            }
+
+        reference = used_evidence[evidence_id]
+
+        number = reference["number"]
+
+        # Source-only references
+        if pointer is None:
+
+            return f"[E{number}]"
+
+        # Field-level references
         try:
 
             value = resolve_pointer(
@@ -186,7 +207,12 @@ def verify_and_render(draft, messages):
                 pointer
             )
 
-        except (KeyError, IndexError, TypeError, ValueError):
+        except (
+            KeyError,
+            IndexError,
+            TypeError,
+            ValueError
+        ):
 
             raise VerificationError(
                 "Invalid evidence field."
@@ -198,15 +224,6 @@ def verify_and_render(draft, messages):
                 "Reference must identify an individual value."
             )
 
-        if evidence_id not in used_evidence:
-
-            used_evidence[evidence_id] = {
-                "number": len(used_evidence) + 1,
-                "paths": []
-            }
-
-        reference = used_evidence[evidence_id]
-
         if pointer not in reference["paths"]:
 
             reference["paths"].append(pointer)
@@ -215,12 +232,9 @@ def verify_and_render(draft, messages):
 
             value = "Unavailable"
 
-        return (
-            f"{value} "
-            f"[E{reference['number']}]"
-        )
+        return f"{value} [E{number}]"
 
-    answer = REFERENCE_PATTERN.sub(
+    answer = ALL_REFERENCE_PATTERN.sub(
         replace_reference,
         draft
     )

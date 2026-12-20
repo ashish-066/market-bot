@@ -415,3 +415,27 @@ If the appropriate event cannot be identified, state that
 the account change could not be verified.
 
 """
+
+SYSTEM_PROMPT += """
+
+SOURCE-ONLY REFERENCES:
+
+For qualitative findings that do not contain numerical values,
+you may cite a successful tool result using:
+
+[[evidence_id]]
+
+This produces a source citation without inserting a value.
+
+For every numerical finding, you must still use:
+
+[[evidence_id|/field/path]]
+
+A source-only reference does not validate numerical values
+written directly in the answer.
+
+Do not manually generate citation labels such as [E1].
+
+The application automatically generates the complete source list.
+
+"""
